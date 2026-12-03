@@ -35,28 +35,17 @@ led_states_token_t led_states_allocate(void);
 // reserved slot it takes a general-purpose one, on the same LED if possible, otherwise as led_states_allocate().
 led_states_token_t led_states_allocate_reserved(uint8_t led_index);
 
-// void ledOn(led_sm_t *led);
-// void ledOff(led_sm_t *led);
-//
-// void ledFlashOnce(led_sm_t *led);
-// void ledFlashOnceFor(led_sm_t *led, uint32_t flash_time_ms);
-//
-// void ledStartFlashing(led_sm_t *led);
-// void ledStartFlashingWith(led_sm_t *led, uint32_t flashing_on_time_ms, uint32_t flashing_off_time_ms);
-//
-// void ledStartFlashingNTimes(led_sm_t *led, uint16_t n_times);
-// void ledStartFlashingNTimesWith(led_sm_t *led, uint32_t flashing_on_time_ms, uint32_t flashing_off_time_ms, uint16_t n_times);
-
-
 void led_states_on(led_states_token_t token);
 
 void led_states_off(led_states_token_t token);
 
 void led_states_flash(led_states_token_t token);
+
 void led_states_flash_with(led_states_token_t token, uint32_t duration_ms);
 
 // A count of 0 blinks until another operation on the same token.
 void led_states_blink(led_states_token_t token, uint16_t count);
+
 void led_states_blink_with(led_states_token_t token, uint16_t count, uint32_t on_ms, uint32_t off_ms);
 
 // Prints allocations and operations to the console.
