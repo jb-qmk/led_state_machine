@@ -45,10 +45,12 @@ static manager_t managers[LED_STATES_MAX_LEDS];
 static uint8_t   manager_count;
 static bool      initialized;
 static bool      any_fsm_timed;
+static bool      suspended;
 static uint32_t  last_tick_at;
 
 static void write_output(const manager_t *manager) {
-    gpio_write_pin(manager->hardware.pin, manager->output == manager->hardware.active_state);
+    const bool lit = manager->output && !suspended;
+    gpio_write_pin(manager->hardware.pin, lit == manager->hardware.active_state);
 }
 
 static void update_output(manager_t *manager) {
@@ -199,7 +201,7 @@ void led_states_off(led_states_token_t token) {
     set_token_steady(token, false);
 }
 
-static void start_pulses(led_states_token_t token, uint16_t count, uint32_t on_ms, uint32_t off_ms, bool endless) {
+static void start_pulses(led_states_token_t token, uint16_t count, uint32_t on_ms, uint32_t off_ms) {
     manager_t *manager;
     fsm_t     *fsm;
     if (!resolve_token(token, &manager, &fsm)) {
@@ -214,7 +216,7 @@ static void start_pulses(led_states_token_t token, uint16_t count, uint32_t on_m
     debug_print("led_states: token %u pulses %u, on %lu ms, off %lu ms\n", token, count, (unsigned long)on_ms, (unsigned long)off_ms);
     fsm->output           = true;
     fsm->timed            = true;
-    fsm->endless          = endless;
+    fsm->endless          = count == 0;
     fsm->pulses_left      = count;
     fsm->on_ms            = at_least_one_tick(on_ms);
     fsm->off_ms           = at_least_one_tick(off_ms);
@@ -224,19 +226,19 @@ static void start_pulses(led_states_token_t token, uint16_t count, uint32_t on_m
 }
 
 void led_states_flash(led_states_token_t token) {
-    start_pulses(token, 1, LED_FLASH_ON_TIME_MS, 0, false);
+    start_pulses(token, 1, LED_STATES_DEFAULT_FLASH_MS, 0);
 }
 
 void led_states_flash_with(led_states_token_t token, uint32_t duration_ms) {
-    start_pulses(token, 1, duration_ms, 0, false);
+    start_pulses(token, 1, duration_ms, 0);
 }
 
 void led_states_blink(led_states_token_t token, uint16_t count) {
-    start_pulses(token, count, LED_FLASHING_ON_TIME_MS, LED_FLASHING_OFF_TIME_MS, count == 0);
+    start_pulses(token, count, LED_STATES_DEFAULT_BLINK_ON_MS, LED_STATES_DEFAULT_BLINK_OFF_MS);
 }
 
 void led_states_blink_with(led_states_token_t token, uint16_t count, uint32_t on_ms, uint32_t off_ms) {
-    start_pulses(token, count, on_ms, off_ms, count == 0);
+    start_pulses(token, count, on_ms, off_ms);
 }
 
 void housekeeping_task_led_state_machine(void) {
@@ -258,16 +260,31 @@ void housekeeping_task_led_state_machine(void) {
     any_fsm_timed = still_timed;
 }
 
-// A sleeping keyboard shows nothing, and it wakes up with every indication off.
+// USB can report a short suspend right after power-on, so the indications are only hidden, not dropped.
 void suspend_power_down_led_state_machine(void) {
+    if (!suspended) {
+        suspended = true;
+        debug_print("led_states: suspend, LEDs dark\n");
+        for (uint8_t i = 0; i < manager_count; ++i) {
+            write_output(&managers[i]);
+        }
+    }
+
+    suspend_power_down_led_state_machine_kb();
+}
+
+void suspend_wakeup_init_led_state_machine(void) {
+    suspended = false;
+    debug_print("led_states: wake-up, LEDs restored\n");
     for (uint8_t i = 0; i < manager_count; ++i) {
         manager_t *manager = &managers[i];
         for (uint8_t j = 0; j < LED_STATES_MAX_FSMS_PER_LED; ++j) {
-            set_steady(&manager->fsms[j], false);
+            if (manager->fsms[j].timed) {
+                manager->fsms[j].phase_started_at = timer_read32();
+            }
         }
-        update_output(manager);
+        write_output(manager);
     }
-    any_fsm_timed = false;
 
-    suspend_power_down_led_state_machine_kb();
+    suspend_wakeup_init_led_state_machine_kb();
 }

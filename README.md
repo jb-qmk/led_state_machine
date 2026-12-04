@@ -68,7 +68,8 @@ Rules:
 
 - Register in pre-init, allocate later (`keyboard_post_init_*` or any driver init). Every pre-init hook runs before
   every post-init hook, so allocations never depend on the order in which modules, the keyboard and the keymap start.
-- Put LEDs with a dedicated purpose first and general-purpose LEDs last.
+- Put LEDs with a dedicated purpose first and general-purpose LEDs last. General allocation searches from the last
+  registered LED to the first.
 - The module must be the only writer of a registered pin. It writes a pin only when the combined output changes, so a
   write from elsewhere is not corrected.
 
@@ -96,19 +97,25 @@ The reservation is a count, not ownership: with one reserved slot, the first cal
 ```c
 void led_states_on(led_states_token_t token);
 void led_states_off(led_states_token_t token);
-void led_states_flash(led_states_token_t token, uint32_t duration_ms);
-void led_states_blink(led_states_token_t token, uint32_t on_ms, uint32_t off_ms, uint16_t count);
+
+void led_states_flash(led_states_token_t token);
+void led_states_flash_with(led_states_token_t token, uint32_t duration_ms);
+
+void led_states_blink(led_states_token_t token, uint16_t count);
+void led_states_blink_with(led_states_token_t token, uint16_t count, uint32_t on_ms, uint32_t off_ms);
 ```
 
-| Operation             | Effect on the slot                                        |
-|-----------------------|-----------------------------------------------------------|
-| `led_states_on()`     | Lit until another operation                               |
-| `led_states_off()`    | Off                                                       |
-| `led_states_flash()`  | Lit for `duration_ms`, then off                           |
-| `led_states_blink()`  | `count` pulses of `on_ms` / `off_ms`, then off; a `count` of 0 blinks until another operation |
+| Operation                | Effect on the slot                                                                 |
+|--------------------------|------------------------------------------------------------------------------------|
+| `led_states_on()`        | Lit until another operation on the token                                           |
+| `led_states_off()`       | Off                                                                                |
+| `led_states_flash()`     | Lit for `LED_STATES_DEFAULT_FLASH_MS` (120 ms), then off                           |
+| `led_states_flash_with()`| Lit for `duration_ms`, then off; a duration of 0 turns the slot off                |
+| `led_states_blink()`     | `count` pulses of `LED_STATES_DEFAULT_BLINK_ON_MS` (80 ms) on and `LED_STATES_DEFAULT_BLINK_OFF_MS` (120 ms) off, then off; a `count` of 0 blinks until another operation |
+| `led_states_blink_with()`| `count` pulses of `on_ms` / `off_ms`; a `count` of 0 blinks until another operation; `on_ms` of 0 turns the slot off |
 
 A new operation on a token replaces the previous one on that token and never touches other tokens. A caller that needs
-two independently timed indications allocates two tokens. A duration of 0 turns the slot off.
+two independently timed indications allocates two tokens.
 
 Example, a flash after power-on and Caps Lock on its own LED:
 
@@ -120,7 +127,7 @@ void keyboard_post_init_user(void) {
     power_on_token  = led_states_allocate();
     caps_lock_token = led_states_allocate_reserved(1);
 
-    led_states_flash(power_on_token, 1500);
+    led_states_flash_with(power_on_token, 1500);
 }
 
 bool led_update_user(led_t led_state) {
@@ -141,22 +148,22 @@ no deferred executors or timers. While nothing is flashing or blinking, the modu
 
 ## Suspend
 
-When the keyboard suspends, every slot is turned off and all LEDs go dark. Nothing is restored on wake-up: callers
-show their state again when it next changes.
+While the keyboard is suspended, all LEDs are dark. The slots keep their state, so on wake-up the LEDs light up as
+before and every flash or blink restarts its current phase. This also covers the short suspend that USB can report
+right after power-on, which would otherwise cut a power-on flash short.
 
 ## Configuration
 
-| Option                            | Default | Meaning                                         |
-|-----------------------------------|---------|-------------------------------------------------|
-| `LED_STATES_MAX_LEDS`             | 3       | Maximum number of registered LEDs               |
-| `LED_STATES_MAX_FSMS_PER_LED`     | 8       | Slots per LED, reserved ones included           |
-| `LED_STATES_TICK_MS`              | 20      | Sampling interval of timed slots                |
-| `LED_STATES_DEFAULT_FLASH_MS`     | 120     | Suggested duration of a short flash             |
-| `LED_STATES_DEFAULT_BLINK_ON_MS`  | 80      | Suggested on phase of a blink                   |
-| `LED_STATES_DEFAULT_BLINK_OFF_MS` | 120     | Suggested off phase of a blink                  |
+| Option                        | Default | Meaning                                       |
+|-------------------------------|---------|-----------------------------------------------|
+| `LED_STATES_MAX_LEDS`         | 3       | Maximum number of registered LEDs             |
+| `LED_STATES_MAX_FSMS_PER_LED` | 8       | Slots per LED, reserved ones included         |
+| `LED_STATES_TICK_MS`          | 20      | Sampling interval of timed slots              |
+| `LED_STATES_DEFAULT_FLASH_MS` | 120     | Duration of `led_states_flash()`              |
+| `LED_STATES_DEFAULT_BLINK_ON_MS` | 80   | On phase of `led_states_blink()`              |
+| `LED_STATES_DEFAULT_BLINK_OFF_MS` | 120 | Off phase of `led_states_blink()`            |
 
-The `LED_STATES_DEFAULT_*` values are not used by the module itself; they are there for callers that want a common
-look. LEDs registered beyond `LED_STATES_MAX_LEDS` are ignored.
+LEDs registered beyond `LED_STATES_MAX_LEDS` are ignored.
 
 ## Debugging
 
