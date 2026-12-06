@@ -24,7 +24,6 @@ _Static_assert(LED_STATES_TICK_MS > 0, "LED_STATES_TICK_MS must be positive");
 typedef struct {
     bool     output;
     bool     timed;
-    bool     endless;
     uint16_t pulses_left;
     uint32_t on_ms;
     uint32_t off_ms;
@@ -80,7 +79,7 @@ static bool tick_fsm(fsm_t *fsm) {
         return true;
     }
 
-    if (fsm->output && !fsm->endless && --fsm->pulses_left == 0) {
+    if (fsm->output && --fsm->pulses_left == 0) {
         set_steady(fsm, false);
         return false;
     }
@@ -216,7 +215,6 @@ static void start_pulses(led_states_token_t token, uint16_t count, uint32_t on_m
     debug_print("led_states: token %u pulses %u, on %lu ms, off %lu ms\n", token, count, (unsigned long)on_ms, (unsigned long)off_ms);
     fsm->output           = true;
     fsm->timed            = true;
-    fsm->endless          = count == 0;
     fsm->pulses_left      = count;
     fsm->on_ms            = at_least_one_tick(on_ms);
     fsm->off_ms           = at_least_one_tick(off_ms);

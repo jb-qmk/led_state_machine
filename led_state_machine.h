@@ -39,7 +39,7 @@ void led_states_flash(led_states_token_t token);
 
 void led_states_flash_with(led_states_token_t token, uint32_t duration_ms);
 
-// A count of 0 blinks until another operation on the same token.
+// count == 0 means off
 void led_states_blink(led_states_token_t token, uint16_t count);
 
 void led_states_blink_with(led_states_token_t token, uint16_t count, uint32_t on_ms, uint32_t off_ms);
