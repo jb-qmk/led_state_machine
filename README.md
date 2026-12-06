@@ -111,8 +111,8 @@ void led_states_blink_with(led_states_token_t token, uint16_t count, uint32_t on
 | `led_states_off()`       | Off                                                                                |
 | `led_states_flash()`     | Lit for `LED_STATES_DEFAULT_FLASH_MS` (120 ms), then off                           |
 | `led_states_flash_with()`| Lit for `duration_ms`, then off; a duration of 0 turns the slot off                |
-| `led_states_blink()`     | `count` pulses of `LED_STATES_DEFAULT_BLINK_ON_MS` (80 ms) on and `LED_STATES_DEFAULT_BLINK_OFF_MS` (120 ms) off, then off; a `count` of 0 blinks until another operation |
-| `led_states_blink_with()`| `count` pulses of `on_ms` / `off_ms`; a `count` of 0 blinks until another operation; `on_ms` of 0 turns the slot off |
+| `led_states_blink()`     | `count` pulses of `LED_STATES_DEFAULT_BLINK_ON_MS` (80 ms) on and `LED_STATES_DEFAULT_BLINK_OFF_MS` (120 ms) off, then off; a `count` of 0 counts as 1 |
+| `led_states_blink_with()`| `count` pulses of `on_ms` / `off_ms`; a `count` of 0 counts as 1; `on_ms` of 0 turns the slot off |
 
 A new operation on a token replaces the previous one on that token and never touches other tokens. A caller that needs
 two independently timed indications allocates two tokens.

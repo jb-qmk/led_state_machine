@@ -211,6 +211,9 @@ static void start_pulses(led_states_token_t token, uint16_t count, uint32_t on_m
         led_states_off(token);
         return;
     }
+    if (count == 0) {
+        count = 1;
+    }
 
     debug_print("led_states: token %u pulses %u, on %lu ms, off %lu ms\n", token, count, (unsigned long)on_ms, (unsigned long)off_ms);
     fsm->output           = true;
