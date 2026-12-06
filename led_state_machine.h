@@ -20,6 +20,8 @@ typedef uint16_t led_states_token_t;
 
 #define LED_STATES_TOKEN_NONE 0
 
+#define LED_STATES_MAX_COUNT UINT16_MAX
+
 // Call once, from keyboard_pre_init_kb(), so that every allocation made later finds the LEDs registered.
 // Put the LEDs with a dedicated purpose first: led_states_allocate() prefers the end of the array.
 void led_states_init(const led_states_hardware_t *hardware, uint8_t count);

@@ -1,38 +1,103 @@
-# LED state machine
+# LED State Machine
 
-A QMK Community Module that lets many independent parts of the firmware share a few status LEDs. Each part gets its
-own token and turns "its" LED on, off, flashes it or blinks it, without knowing about anyone else. The module mixes the
-requests and drives the pins.
+**Make more of the status LEDs your keyboard already has.**
 
-A keyboard typically has two or three LEDs and many things to say: Caps Lock, Bluetooth pairing, macro recording, a
-power-on flash. Without a shared owner, the last writer of a pin wins and a finished flash switches off an LED that
-somebody else still needs.
+A QMK Community Module that allows independent firmware features to share physical status LEDs through lightweight,
+token-driven state machines.
+
+Even a keyboard with just two status LEDs can communicate much more than Caps Lock and Bluetooth connectivity. Think of
+power-on feedback, macro recording, layer changes, mode switching, configuration changes or custom keyboard actions.
+
+Each feature controls its own virtual LED. The module takes care of combining these virtual LEDs into physical outputs.
+
+## Key features
+
+- **Shared LEDs** — multiple independent firmware features can use the same physical LED.
+- **Simple token-based API** — allocate a token once, then use it without managing GPIO pins or timers.
+- **Flexible lighting patterns** — steady on, off, single flashes and configurable sequences of blinks.
+- **Dedicated and general-purpose allocations** — preserve dedicated indicators while making spare LED capacity
+  available to other features.
+- **Hardware independence** — the same feature code can run on keyboards with different numbers of LEDs, GPIO
+  assignments and polarities.
+- **Suspend-aware** — LED outputs are disabled during suspend, while their logical states are preserved.
 
 ## How it works
 
-- Every physical LED has a fixed number of slots. A slot is a small state machine: off, on, a single flash, or
-  blinking.
-- A caller allocates a slot once and gets a token. All later operations take only the token.
-- The LED is lit while at least one of its slots is lit (logical OR). A flash that ends changes only its own slot.
-- A steady "on" therefore hides flashes of the other slots on the same LED. This is intended: the normal state of a
-  status LED is off.
-- Tokens are never released. A token of `LED_STATES_TOKEN_NONE` is safe: every operation on it does nothing, so
-  callers do not have to check whether the allocation succeeded.
+Each physical LED is managed by a group of independent finite state machines (FSMs). Every allocated token identifies
+one of these state machines.
+
+```
+ Operations on a token:
+ - on
+ - off
+ - flash: once, then off
+ - blink: n pulses, then off
+
+                     +----------------------------------------------------------+
+                     |  BT LED                                                  |
+                     |         +-------+                                        |
+ token: Bluetooth ---|-------->|  FSM  |---+                                    |
+                     |         +-------+   |                                    |
+                     |         +-------+   |       +------+                     |
+ token: macro -------|-------->|  FSM  |---+------>|  OR  |---------------------|----->  (*) BT
+                     |         +-------+   |       +------+                     |
+                     |         +-------+   |                                    |
+ token: power-on ----|-------->|  FSM  |---+                                    |
+                     |         +-------+   |                                    |
+                     |         +-------+   |                                    |
+                     |         |  FSM  |---+                                    |
+                     |         +-------+                                        |
+                     +----------------------------------------------------------+
+
+                     +----------------------------------------------------------+
+ tokens ------------>|  CAPS LED      [FSM] [FSM] [FSM] ...  --->  OR           |----->  (*) CAPS
+                     +----------------------------------------------------------+
+                     +----------------------------------------------------------+
+ tokens ------------>|  status LED    [FSM] [FSM] [FSM] ...  --->  OR           |----->  (*) status
+                     +----------------------------------------------------------+
+```
+
+All state machines behave identically, independently executing the most recent operation received through their
+respective tokens.
+
+The physical LED is lit whenever at least one of its state machines is lit. When a flash or blink sequence finishes, it
+affects only its own state machine.
+
+For example, a macro recording indicator and a power-on flash can share an LED without either feature knowing about the
+other.
+
+A steady-on indication takes precedence over flashes and blinks on the same LED. This is intentional: an active status
+indication remains visible.
+
+By default, the module supports three physical LEDs with eight independent state machines per LED. Both limits are
+configurable.
+
+Tokens are allocated once and remain valid throughout the firmware's lifetime. If no slot is available, the returned
+`LED_STATES_TOKEN_NONE` token can safely be used with any LED operation.
 
 ## Installation
 
 Requires QMK with Community Modules (API 1.0.0 or newer).
 
-Place this directory at `modules/jbanaszczyk/led_state_machine` in `qmk_firmware` or in your userspace, then add the
-module to `keyboard.json`, `info.json` or `keymap.json`:
+Add the module to your QMK firmware repository or External Userspace:
+
+```bash
+git submodule add https://github.com/jb-qmk/led_state_machine.git modules/jbanaszczyk/led_state_machine
+```
+
+Enable it in `keyboard.json`, `info.json` or `keymap.json`:
 
 ```json
 {
-    "modules": ["jbanaszczyk/led_state_machine"]
+  "modules": [
+    "jbanaszczyk/led_state_machine"
+  ]
 }
 ```
 
-## Registering the LEDs
+Register your keyboard's physical status LEDs, allocate tokens for your features, and start using them.
+
+## Hardware integration
 
 The module knows nothing about the keyboard. The keyboard registers its LEDs once, in `keyboard_pre_init_kb()`:
 
@@ -92,7 +157,7 @@ keyboard does not have falls back the same way.
 
 The reservation is a count, not ownership: with one reserved slot, the first caller asking for it gets it.
 
-## Operations
+## LED operations
 
 ```c
 void led_states_on(led_states_token_t token);
@@ -105,14 +170,14 @@ void led_states_blink(led_states_token_t token, uint16_t count);
 void led_states_blink_with(led_states_token_t token, uint16_t count, uint32_t on_ms, uint32_t off_ms);
 ```
 
-| Operation                | Effect on the slot                                                                 |
-|--------------------------|------------------------------------------------------------------------------------|
-| `led_states_on()`        | Lit until another operation on the token                                           |
-| `led_states_off()`       | Off                                                                                |
-| `led_states_flash()`     | Lit for `LED_STATES_DEFAULT_FLASH_MS` (120 ms), then off                           |
-| `led_states_flash_with()`| Lit for `duration_ms`, then off; a duration of 0 turns the slot off                |
-| `led_states_blink()`     | `count` pulses of `LED_STATES_DEFAULT_BLINK_ON_MS` (80 ms) on and `LED_STATES_DEFAULT_BLINK_OFF_MS` (120 ms) off, then off; a `count` of 0 counts as 1 |
-| `led_states_blink_with()`| `count` pulses of `on_ms` / `off_ms`; a `count` of 0 counts as 1; `on_ms` of 0 turns the slot off |
+| Operation                 | Effect on the slot                                                                                                                                     |
+|---------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `led_states_on()`         | Lit until another operation on the token                                                                                                               |
+| `led_states_off()`        | Off                                                                                                                                                    |
+| `led_states_flash()`      | Lit for `LED_STATES_DEFAULT_FLASH_MS` (120 ms), then off                                                                                               |
+| `led_states_flash_with()` | Lit for `duration_ms`, then off; a duration of 0 turns the slot off                                                                                    |
+| `led_states_blink()`      | `count` pulses of `LED_STATES_DEFAULT_BLINK_ON_MS` (80 ms) on and `LED_STATES_DEFAULT_BLINK_OFF_MS` (120 ms) off, then off; a `count` of 0 counts as 1 |
+| `led_states_blink_with()` | `count` pulses of `on_ms` / `off_ms`; a `count` of 0 counts as 1; `on_ms` of 0 turns the slot off                                                      |
 
 A new operation on a token replaces the previous one on that token and never touches other tokens. A caller that needs
 two independently timed indications allocates two tokens.
@@ -154,14 +219,14 @@ right after power-on, which would otherwise cut a power-on flash short.
 
 ## Configuration
 
-| Option                        | Default | Meaning                                       |
-|-------------------------------|---------|-----------------------------------------------|
-| `LED_STATES_MAX_LEDS`         | 3       | Maximum number of registered LEDs             |
-| `LED_STATES_MAX_FSMS_PER_LED` | 8       | Slots per LED, reserved ones included         |
-| `LED_STATES_TICK_MS`          | 20      | Sampling interval of timed slots              |
-| `LED_STATES_DEFAULT_FLASH_MS` | 120     | Duration of `led_states_flash()`              |
-| `LED_STATES_DEFAULT_BLINK_ON_MS` | 80   | On phase of `led_states_blink()`              |
-| `LED_STATES_DEFAULT_BLINK_OFF_MS` | 120 | Off phase of `led_states_blink()`            |
+| Option                            | Default | Meaning                               |
+|-----------------------------------|---------|---------------------------------------|
+| `LED_STATES_MAX_LEDS`             | 3       | Maximum number of registered LEDs     |
+| `LED_STATES_MAX_FSMS_PER_LED`     | 8       | Slots per LED, reserved ones included |
+| `LED_STATES_TICK_MS`              | 20      | Sampling interval of timed slots      |
+| `LED_STATES_DEFAULT_FLASH_MS`     | 120     | Duration of `led_states_flash()`      |
+| `LED_STATES_DEFAULT_BLINK_ON_MS`  | 80      | On phase of `led_states_blink()`      |
+| `LED_STATES_DEFAULT_BLINK_OFF_MS` | 120     | Off phase of `led_states_blink()`     |
 
 LEDs registered beyond `LED_STATES_MAX_LEDS` are ignored.
 
@@ -175,17 +240,17 @@ led_states_debug_enabled = true;
 
 and every allocation and operation is printed to the QMK console. This needs `CONSOLE_ENABLE`.
 
-## Verified keyboard LEDs
+## Tested hardware
 
 Pins and levels checked on hardware:
 
-| Keyboard              | LED          | Pin   | On level |
-|-----------------------|--------------|-------|----------|
-| Keychron K1 Version 6 | BT, blue     | `B15` | 0        |
-| Keychron K1 Version 6 | CAPS, blue   | `A13` | 1        |
-| Keychron K1 Version 6 | BT, green    | `A3`  | 0        |
-| Keychron K1 Pro       | BT, blue     | `H3`  | 1        |
-| Keychron K1 Pro       | CAPS, blue   | `A0`  | 1        |
+| Keyboard              | LED        | Pin   | On level |
+|-----------------------|------------|-------|----------|
+| Keychron K1 Version 6 | BT, blue   | `B15` | 0        |
+| Keychron K1 Version 6 | CAPS, blue | `A13` | 1        |
+| Keychron K1 Version 6 | BT, green  | `A3`  | 0        |
+| Keychron K1 Pro       | BT, blue   | `H3`  | 1        |
+| Keychron K1 Pro       | CAPS, blue | `A0`  | 1        |
 
 The K1 Version 6 has three controllable LEDs, the K1 Pro has two. The orange (battery low) LED could not be driven on
 either keyboard, with either level: `B11` on the K1 Version 6 and `A4` on the K1 Pro.
