@@ -46,9 +46,6 @@ void led_states_blink(led_states_token_t token, uint16_t count);
 
 void led_states_blink_with(led_states_token_t token, uint16_t count, uint32_t on_ms, uint32_t off_ms);
 
-// Prints allocations and operations to the console.
-extern bool led_states_debug_enabled;
-
 #ifdef __cplusplus
 }
 #endif

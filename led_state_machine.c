@@ -10,12 +10,8 @@ _Static_assert(LED_STATES_MAX_FSMS_PER_LED > 0 && LED_STATES_MAX_FSMS_PER_LED <=
 _Static_assert(LED_STATES_MAX_LEDS * LED_STATES_MAX_FSMS_PER_LED < UINT16_MAX, "Too many FSMs for led_states_token_t");
 _Static_assert(LED_STATES_TICK_MS > 0, "LED_STATES_TICK_MS must be positive");
 
-#ifdef CONSOLE_ENABLE
-#    define debug_print(...)              \
-        do {                              \
-            if (led_states_debug_enabled) \
-                uprintf(__VA_ARGS__);     \
-        } while (0)
+#if defined(CONSOLE_ENABLE) && defined(LED_STATES_DEBUG)
+#    define debug_print(...) dprintf(__VA_ARGS__)
 #else
 #    define debug_print(...) \
         do {                 \
@@ -38,8 +34,6 @@ typedef struct {
     uint8_t allocated_general;
     bool output;
 } manager_t;
-
-bool led_states_debug_enabled = false;
 
 static manager_t managers[LED_STATES_MAX_LEDS];
 static uint8_t manager_count;

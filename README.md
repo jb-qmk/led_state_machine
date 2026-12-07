@@ -310,7 +310,7 @@ firmware features, each controlling its own virtual LED.
 
 See the complete implementation:
 
-https://github.com/jb-qmk/qmk/blob/main/layouts/tkl_ansi/jbanaszczyk/keymap_states.c
+https://github.com/jb-qmk/qmk/blob/main/layouts/tkl_ansi/jbanaszczyk/ralt_layer.c
 
 This is the intended integration model: once the hardware is registered and existing indicators are redirected, adding
 another visual indication is simply a matter of allocating a token and selecting the appropriate animation.
@@ -341,13 +341,15 @@ LEDs registered beyond `LED_STATES_MAX_LEDS` are ignored.
 
 ## Debugging
 
-There is no API to read the state back: the module is meant to light LEDs, not to report. For diagnostics, set
+There is no API to read the state back: the module is meant to light LEDs, not to report. For diagnostics, add to
+`config.h`
 
 ```c
-led_states_debug_enabled = true;
+#define LED_STATES_DEBUG
 ```
 
-and every allocation and operation is printed to the QMK console. This needs `CONSOLE_ENABLE`.
+and every allocation and operation is printed to the QMK console. This needs `CONSOLE_ENABLE`, and the output follows
+`debug_enable` (for example `DB_TOGG`). Without `LED_STATES_DEBUG` the messages are not compiled in at all.
 
 ## Tested hardware
 
