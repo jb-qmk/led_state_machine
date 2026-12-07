@@ -35,7 +35,7 @@ the others. Starting a new animation replaces only the previous animation on tha
 The animations are combined using logical OR. A continuously lit virtual LED may therefore mask a blinking one, but
 neither interferes with the other's state.
 
-By default, the module supports three physical LEDs with eight virtual LEDs per physical LED. Both limits are
+By default, the module supports four physical LEDs with eight virtual LEDs per physical LED. Both limits are
 configurable.
 
 ```
@@ -81,7 +81,7 @@ other.
 A steady-on indication takes precedence over flashes and blinks on the same LED. This is intentional: an active status
 indication remains visible.
 
-By default, the module supports three physical LEDs with eight independent state machines per LED. Both limits are
+By default, the module supports four physical LEDs with eight independent state machines per LED. Both limits are
 configurable.
 
 Tokens are allocated once and remain valid throughout the firmware's lifetime. If no slot is available, the returned
@@ -317,9 +317,8 @@ another visual indication is simply a matter of allocating a token and selecting
 
 ## Timing
 
-Timed slots are sampled from the module's housekeeping task every `LED_STATES_TICK_MS`. Durations are therefore
-rounded up to the tick, and anything shorter than one tick lasts one tick. That is plenty for the human eye and needs
-no deferred executors or timers. While nothing is flashing or blinking, the module does no work.
+Timed animations are updated at intervals of at least LED_STATES_TICK_MS (20 ms by default). This also determines the
+minimum duration of a flash or blink phase.
 
 ## Suspend
 
@@ -331,7 +330,7 @@ right after power-on, which would otherwise cut a power-on flash short.
 
 | Option                            | Default | Meaning                               |
 |-----------------------------------|---------|---------------------------------------|
-| `LED_STATES_MAX_LEDS`             | 3       | Maximum number of registered LEDs     |
+| `LED_STATES_MAX_LEDS`             | 4       | Maximum number of registered LEDs     |
 | `LED_STATES_MAX_FSMS_PER_LED`     | 8       | Slots per LED, reserved ones included |
 | `LED_STATES_TICK_MS`              | 20      | Sampling interval of timed slots      |
 | `LED_STATES_DEFAULT_FLASH_MS`     | 120     | Duration of `led_states_flash()`      |
