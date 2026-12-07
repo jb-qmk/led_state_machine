@@ -137,6 +137,7 @@ void led_states_init(const led_states_hardware_t *hardware, uint8_t count) {
         if (manager->hardware.reserved > LED_STATES_MAX_FSMS_PER_LED) {
             manager->hardware.reserved = LED_STATES_MAX_FSMS_PER_LED;
         }
+        write_output(manager);
         gpio_set_pin_output_push_pull(manager->hardware.pin);
         write_output(manager);
     }

@@ -1,30 +1,42 @@
 # LED State Machine
 
-**Make more of the status LEDs your keyboard already has.**
+**More virtual LEDs. Same physical hardware.**
 
-A QMK Community Module that allows independent firmware features to share physical status LEDs through lightweight,
-token-driven state machines.
+A QMK Community Module that lets multiple virtual LEDs share the same physical status LED.
 
-Even a keyboard with just two status LEDs can communicate much more than Caps Lock and Bluetooth connectivity. Think of
-power-on feedback, macro recording, layer changes, mode switching, configuration changes or custom keyboard actions.
+Most keyboards have only a few status LEDs, typically Caps Lock, Num Lock, Scroll Lock or Bluetooth indicators. What if
+you also want visual feedback for macro recording, layer locking, password entry, mode switching or your own custom
+features?
 
-Each feature controls its own virtual LED. The module takes care of combining these virtual LEDs into physical outputs.
+With LED State Machine, each feature gets its own virtual LED. It can turn it on or off, flash it, or run its own
+blinking pattern independently of other features.
+
+You can add new visual indications to your firmware without having to modify or coordinate with existing ones.
 
 ## Key features
 
-- **Shared LEDs** — multiple independent firmware features can use the same physical LED.
-- **Simple token-based API** — allocate a token once, then use it without managing GPIO pins or timers.
-- **Flexible lighting patterns** — steady on, off, single flashes and configurable sequences of blinks.
-- **Dedicated and general-purpose allocations** — preserve dedicated indicators while making spare LED capacity
-  available to other features.
-- **Hardware independence** — the same feature code can run on keyboards with different numbers of LEDs, GPIO
-  assignments and polarities.
-- **Suspend-aware** — LED outputs are disabled during suspend, while their logical states are preserved.
+- **Virtual LEDs** — multiple independent virtual LEDs mapped to a single physical LED (`OR`ed).
+- **Independent animations** — steady on, off, flashes and configurable blinking patterns.
+- **Token-based API** — allocate a virtual LED once and control it whenever needed.
+- **Reserved virtual LEDs** — keep capacity available for existing keyboard indicators (assign particular virtual LED to
+  required feature).
+- **Automatic allocation** — add indications without hardcoding physical LED assignments.
+- **Hardware independence** — reuse the same feature code on keyboards with different physical LEDs and GPIO
+  configurations.
+- **Suspend support** — physical LED outputs are disabled while the keyboard is suspended.
 
 ## How it works
 
-Each physical LED is managed by a group of independent finite state machines (FSMs). Every allocated token identifies
-one of these state machines.
+Each virtual LED is implemented as an independent finite state machine (FSM), identified by a token.
+
+The physical LED is on whenever at least one of its virtual LEDs is on. Turning off one virtual LED does not turn off
+the others. Starting a new animation replaces only the previous animation on that particular virtual LED.
+
+The animations are combined using logical OR. A continuously lit virtual LED may therefore mask a blinking one, but
+neither interferes with the other's state.
+
+By default, the module supports three physical LEDs with eight virtual LEDs per physical LED. Both limits are
+configurable.
 
 ```
  Operations on a token:
@@ -97,113 +109,211 @@ Enable it in `keyboard.json`, `info.json` or `keymap.json`:
 
 Register your keyboard's physical status LEDs, allocate tokens for your features, and start using them.
 
-## Hardware integration
+## Integration guide
 
-The module knows nothing about the keyboard. The keyboard registers its LEDs once, in `keyboard_pre_init_kb()`:
+Integrating the module into a keyboard involves four steps:
+
+1. Register the physical LEDs.
+2. Redirect existing LED indications to virtual LEDs.
+3. Allocate virtual LEDs for new features.
+4. Control your virtual LEDs.
+
+The first two steps are specific to your keyboard hardware. The remaining steps are the same regardless of the keyboard.
+
+### Step 1: Register physical LEDs
+
+Decide which physical LEDs you want the module to manage, how many virtual LEDs each physical LED should support, and
+how many slots should be reserved for specific purposes.
+
+For example, consider a keyboard with three physical LEDs:
+
+| Index | Physical LED | Reserved slots | General-purpose slots |
+|-------|--------------|---------------:|----------------------:|
+| 0     | Bluetooth    |              2 |                     6 |
+| 1     | Caps Lock    |              2 |                     6 |
+| 2     | Status       |              0 |                     8 |
+
+This example uses the default limit of eight virtual LEDs per physical LED.
+
+Register the hardware in `keyboard_pre_init_kb()`:
 
 ```c
-#ifdef COMMUNITY_MODULE_LED_STATE_MACHINE_ENABLE
-#    include "led_state_machine.h"
+#include "led_state_machine.h"
 
-// Index 0: BT LED. Index 1: CAPS LED. Index 2: general-purpose LED.
 static const led_states_hardware_t led_states_hardware[] = {
-    {BT_LED_PIN, BT_LED_ON_STATE, 1},
-    {LED_CAPS_LOCK_PIN, LED_PIN_ON_STATE, 1},
+    {BT_LED_PIN, BT_LED_ON_STATE, 2},
+    {LED_CAPS_LOCK_PIN, LED_PIN_ON_STATE, 2},
     {STATUS_LED_PIN, STATUS_LED_ON_STATE, 0},
 };
-#endif
 
 void keyboard_pre_init_kb(void) {
-#ifdef COMMUNITY_MODULE_LED_STATE_MACHINE_ENABLE
     led_states_init(led_states_hardware, ARRAY_SIZE(led_states_hardware));
-#endif
     keyboard_pre_init_user();
 }
 ```
 
-| Field          | Meaning                                                   |
-|----------------|-----------------------------------------------------------|
-| `pin`          | GPIO pin of the LED                                       |
-| `active_state` | Pin level that lights the LED                             |
-| `reserved`     | Number of slots kept for `led_states_allocate_reserved()` |
+Each entry specifies:
 
-`led_states_init()` configures each pin as a push-pull output and turns the LED off. Only the first call has an effect.
+- GPIO pin.
+- Active GPIO level.
+- Number of reserved virtual LED slots.
 
-Rules:
+Use the GPIO pin definitions and polarities appropriate for your keyboard.
 
-- Register in pre-init, allocate later (`keyboard_post_init_*` or any driver init). Every pre-init hook runs before
-  every post-init hook, so allocations never depend on the order in which modules, the keyboard and the keymap start.
-- Put LEDs with a dedicated purpose first and general-purpose LEDs last. General allocation searches from the last
-  registered LED to the first.
-- The module must be the only writer of a registered pin. It writes a pin only when the combined output changes, so a
-  write from elsewhere is not corrected.
+The module configures the registered GPIO pins as outputs and initially turns the LEDs off.
 
-## Allocating tokens
+Place LEDs with dedicated purposes first in the array and general-purpose LEDs last. General-purpose allocation starts
+from the end of the array.
 
-```c
-led_states_token_t led_states_allocate(void);
-led_states_token_t led_states_allocate_reserved(uint8_t led_index);
-```
+If your keyboard has only one physical status LED, all features can share it. The allocation mechanism is particularly
+useful when there are several physical LEDs available.
 
-`led_states_allocate()` is for indications that just have to be visible. It takes a general-purpose slot, searching
-the LEDs from the last registered one to the first. On a keyboard with fewer LEDs the same code simply lands on
-another LED.
+### Step 2: Redirect existing LED indications
 
-`led_states_allocate_reserved()` is for indications tied to one LED, such as the one labelled CAPS. It takes a reserved
-slot on the LED with the given index. General-purpose allocations never use reserved slots, so the dedicated indication
-gets its LED no matter who allocated first. If there is no free reserved slot, it falls back to a general-purpose slot
-on the same LED, and then to `led_states_allocate()`: an indication on another LED is better than none. An index the
-keyboard does not have falls back the same way.
+Once a physical LED is registered, the module must be the only component writing to its GPIO pin.
 
-The reservation is a count, not ownership: with one reserved slot, the first caller asking for it gets it.
+Look for existing code controlling the registered LEDs. Typical examples include:
 
-## LED operations
+- Caps Lock, Num Lock and Scroll Lock indicators.
+- Bluetooth connection and pairing indicators.
+- Power and battery status indicators.
+
+Replace direct GPIO operations with operations on virtual LEDs.
+
+For example, on a keyboard where Caps Lock is the only lock indicator, allocate a reserved virtual LED immediately after
+hardware initialization:
 
 ```c
-void led_states_on(led_states_token_t token);
-void led_states_off(led_states_token_t token);
-
-void led_states_flash(led_states_token_t token);
-void led_states_flash_with(led_states_token_t token, uint32_t duration_ms);
-
-void led_states_blink(led_states_token_t token, uint16_t count);
-void led_states_blink_with(led_states_token_t token, uint16_t count, uint32_t on_ms, uint32_t off_ms);
-```
-
-| Operation                 | Effect on the slot                                                                                                                                     |
-|---------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `led_states_on()`         | Lit until another operation on the token                                                                                                               |
-| `led_states_off()`        | Off                                                                                                                                                    |
-| `led_states_flash()`      | Lit for `LED_STATES_DEFAULT_FLASH_MS` (120 ms), then off                                                                                               |
-| `led_states_flash_with()` | Lit for `duration_ms`, then off; a duration of 0 turns the slot off                                                                                    |
-| `led_states_blink()`      | `count` pulses of `LED_STATES_DEFAULT_BLINK_ON_MS` (80 ms) on and `LED_STATES_DEFAULT_BLINK_OFF_MS` (120 ms) off, then off; a `count` of 0 counts as 1 |
-| `led_states_blink_with()` | `count` pulses of `on_ms` / `off_ms`; a `count` of 0 counts as 1; `on_ms` of 0 turns the slot off                                                      |
-
-A new operation on a token replaces the previous one on that token and never touches other tokens. A caller that needs
-two independently timed indications allocates two tokens.
-
-Example, a flash after power-on and Caps Lock on its own LED:
-
-```c
-static led_states_token_t power_on_token;
 static led_states_token_t caps_lock_token;
 
-void keyboard_post_init_user(void) {
-    power_on_token  = led_states_allocate();
+void keyboard_pre_init_kb(void) {
+    led_states_init(led_states_hardware, ARRAY_SIZE(led_states_hardware));
     caps_lock_token = led_states_allocate_reserved(1);
-
-    led_states_flash_with(power_on_token, 1500);
+    keyboard_pre_init_user();
 }
+```
 
-bool led_update_user(led_t led_state) {
+Redirect the standard QMK LED handling:
+
+```c
+void led_init_ports(void) {}
+
+void led_update_ports(led_t led_state) {
     if (led_state.caps_lock) {
         led_states_on(caps_lock_token);
     } else {
         led_states_off(caps_lock_token);
     }
-    return false;
 }
 ```
+
+The empty `led_init_ports()` prevents QMK from initializing the same GPIO pin again.
+
+If your keyboard has additional lock indicators, redirect those as well or retain their original handling for pins not
+managed by the module.
+
+Apply the same approach to Bluetooth indicators and any other existing code controlling the registered pins.
+
+See a real hardware integration example:
+
+https://github.com/jb-qmk/qmk/blob/main/keyboards/jbanaszczyk/k1_version_6/k1_version_6.c
+
+### Step 3: Allocate virtual LEDs for new features
+
+Once the hardware is integrated, adding another visual indication no longer requires hardware-specific code.
+
+Allocate a token during feature initialization:
+
+```c
+static led_states_token_t feature_token;
+
+void keyboard_post_init_user(void) {
+    feature_token = led_states_allocate();
+}
+```
+
+Two allocation functions are available:
+
+| Function                              | Purpose                                                     |
+|---------------------------------------|-------------------------------------------------------------|
+| `led_states_allocate()`               | Allocate a virtual LED on any available physical LED.       |
+| `led_states_allocate_reserved(index)` | Prefer a reserved virtual LED on a particular physical LED. |
+
+General-purpose allocation never consumes reserved slots.
+
+Reserved allocation prefers a reserved slot on the requested LED, then a general-purpose slot on that LED, and finally
+any available general-purpose slot on another LED.
+
+Reservations guarantee capacity, not ownership by a particular caller.
+
+Allocate one token per independent indication. Tokens remain valid throughout the firmware's lifetime and are never
+released.
+
+If no slot is available, allocation returns `LED_STATES_TOKEN_NONE`. Operations on this token have no effect.
+
+### Step 4: Control your virtual LEDs
+
+Once allocated, a virtual LED can be controlled using the following API:
+
+| Operation                                            | Effect                                                  |
+|------------------------------------------------------|---------------------------------------------------------|
+| `led_states_on(token)`                               | Turn on.                                                |
+| `led_states_off(token)`                              | Turn off.                                               |
+| `led_states_flash(token)`                            | Flash once using the default duration.                  |
+| `led_states_flash_with(token, duration_ms)`          | Flash once using a custom duration.                     |
+| `led_states_blink(token, count)`                     | Blink a specified number of times using default timing. |
+| `led_states_blink_with(token, count, on_ms, off_ms)` | Blink a specified number of times using custom timing.  |
+
+All durations are in milliseconds.
+
+Each operation replaces the previous operation on that virtual LED without affecting any other virtual LED.
+
+### Long-running animations
+
+Some indications represent events, such as a keypress or the completion of a macro. Others represent ongoing states,
+such as a locked layer or an active mode.
+
+Use `LED_STATES_MAX_COUNT` for long-running blinking patterns:
+
+```c
+led_states_blink_with(feature_token, LED_STATES_MAX_COUNT, 80, 120);
+```
+
+This represents 65,535 pulses, not an infinite animation. With the default blink timing, it lasts approximately three
+hours and 38 minutes, unless replaced by another operation.
+
+Stop it when the indicated state ends:
+
+```c
+led_states_off(feature_token);
+```
+
+Start or replace animations when the feature state changes, rather than repeatedly restarting them on every keyboard
+scan.
+
+### Real-world example: mouse layer and drag lock
+
+In my personal keymap, the keyboard provides mouse buttons for use with a trackball.
+
+A virtual LED indicates three different states:
+
+| State                                   | Animation     |
+|-----------------------------------------|---------------|
+| Mouse layer unlocked                    | Off           |
+| Mouse layer locked                      | Slow blinking |
+| Mouse layer locked, left button latched | Fast blinking |
+
+Both blinking patterns use `LED_STATES_MAX_COUNT`.
+
+The animation changes only when the corresponding feature state changes. The same physical LED is also used by other
+firmware features, each controlling its own virtual LED.
+
+See the complete implementation:
+
+https://github.com/jb-qmk/qmk/blob/main/layouts/tkl_ansi/jbanaszczyk/keymap_states.c
+
+This is the intended integration model: once the hardware is registered and existing indicators are redirected, adding
+another visual indication is simply a matter of allocating a token and selecting the appropriate animation.
 
 ## Timing
 
