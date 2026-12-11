@@ -210,7 +210,7 @@ static void start_pulses(led_states_token_t token, uint16_t count, uint32_t on_m
         return;
     }
     if (count == 0) {
-        count = 1;
+        count = LED_STATES_MAX_COUNT;
     }
 
     debug_print("led_states: token %u pulses %u, on %lu ms, off %lu ms\n", token, count, (unsigned long)on_ms,

@@ -21,6 +21,7 @@ typedef uint16_t led_states_token_t;
 #define LED_STATES_TOKEN_NONE 0
 
 #define LED_STATES_MAX_COUNT UINT16_MAX
+#define LED_STATES_MAX_DURATION_MS UINT32_MAX
 
 // Call once, from keyboard_pre_init_kb(), so that every allocation made later finds the LEDs registered.
 // Put the LEDs with a dedicated purpose first: led_states_allocate() prefers the end of the array.
@@ -37,11 +38,13 @@ void led_states_on(led_states_token_t token);
 
 void led_states_off(led_states_token_t token);
 
+// Timing: a duration or on_ms of 0 turns the token off. A positive duration shorter than LED_STATES_TICK_MS counts as
+// one tick. off_ms is never 0 in effect: it is at least one tick. The longest duration is LED_STATES_MAX_DURATION_MS
+// (about 49.7 days). A count of 0 means the largest count, LED_STATES_MAX_COUNT: the longest blink.
 void led_states_flash(led_states_token_t token);
 
 void led_states_flash_with(led_states_token_t token, uint32_t duration_ms);
 
-// count == 0 is treated as 1
 void led_states_blink(led_states_token_t token, uint16_t count);
 
 void led_states_blink_with(led_states_token_t token, uint16_t count, uint32_t on_ms, uint32_t off_ms);
