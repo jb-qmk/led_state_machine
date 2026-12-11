@@ -113,7 +113,7 @@ static bool resolve_token(led_states_token_t token, manager_t **manager, fsm_t *
     return true;
 }
 
-static uint32_t at_least_one_tick(uint32_t duration_ms) {
+static uint32_t at_least_one_tick_not_too_long(uint32_t duration_ms) {
     return duration_ms < LED_STATES_TICK_MS ? LED_STATES_TICK_MS : duration_ms;
 }
 
@@ -210,7 +210,7 @@ static void start_pulses(led_states_token_t token, uint16_t count, uint32_t on_m
         return;
     }
     if (count == 0) {
-        count = 1;
+        count = LED_STATES_MAX_COUNT;
     }
 
     debug_print("led_states: token %u pulses %u, on %lu ms, off %lu ms\n", token, count, (unsigned long)on_ms,
@@ -218,8 +218,8 @@ static void start_pulses(led_states_token_t token, uint16_t count, uint32_t on_m
     fsm->output = true;
     fsm->timed = true;
     fsm->pulses_left = count;
-    fsm->on_ms = at_least_one_tick(on_ms);
-    fsm->off_ms = at_least_one_tick(off_ms);
+    fsm->on_ms = at_least_one_tick_not_too_long(on_ms);
+    fsm->off_ms = at_least_one_tick_not_too_long(off_ms);
     fsm->phase_started_at = timer_read32();
     any_fsm_timed = true;
     update_output(manager);
