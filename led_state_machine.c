@@ -5,9 +5,8 @@
 ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(1, 0, 0);
 
 _Static_assert(LED_STATES_MAX_LEDS > 0, "LED_STATES_MAX_LEDS must be positive");
-_Static_assert(LED_STATES_MAX_FSMS_PER_LED > 0 && LED_STATES_MAX_FSMS_PER_LED <= UINT8_MAX,
-               "Invalid LED_STATES_MAX_FSMS_PER_LED");
-_Static_assert(LED_STATES_MAX_LEDS * LED_STATES_MAX_FSMS_PER_LED < UINT16_MAX, "Too many FSMs for led_states_token_t");
+_Static_assert(LED_STATES_MAX_FSMS_PER_LED > 0 && LED_STATES_MAX_FSMS_PER_LED <= UINT8_MAX, "Invalid LED_STATES_MAX_FSMS_PER_LED");
+_Static_assert(LED_STATES_MAX_LEDS* LED_STATES_MAX_FSMS_PER_LED < UINT16_MAX, "Too many FSMs for led_states_token_t");
 _Static_assert(LED_STATES_TICK_MS > 0, "LED_STATES_TICK_MS must be positive");
 
 #if defined(CONSOLE_ENABLE) && defined(LED_STATES_DEBUG)
@@ -42,16 +41,15 @@ static bool any_fsm_timed;
 static bool suspended;
 static uint32_t last_tick_at;
 
-static void write_output(const manager_t *manager) {
+static void write_output(const manager_t* manager) {
     const bool lit = manager->output && !suspended;
     gpio_write_pin(manager->hardware.pin, lit == manager->hardware.active_state);
 }
 
-static void update_output(manager_t *manager) {
+static void update_output(manager_t* manager) {
     bool output = false;
-    for (uint8_t i = 0; i < LED_STATES_MAX_FSMS_PER_LED; ++i) {
+    for (uint8_t i = 0; i < LED_STATES_MAX_FSMS_PER_LED; ++i)
         output |= manager->fsms[i].output;
-    }
 
     if (output != manager->output) {
         manager->output = output;
@@ -59,20 +57,18 @@ static void update_output(manager_t *manager) {
     }
 }
 
-static void set_steady(fsm_t *fsm, bool output) {
+static void set_steady(fsm_t* fsm, bool output) {
     fsm->output = output;
     fsm->timed = false;
 }
 
 // Returns whether the FSM still needs ticks.
-static bool tick_fsm(fsm_t *fsm) {
-    if (!fsm->timed) {
+static bool tick_fsm(fsm_t* fsm) {
+    if (!fsm->timed)
         return false;
-    }
 
-    if (timer_elapsed32(fsm->phase_started_at) < (fsm->output ? fsm->on_ms : fsm->off_ms)) {
+    if (timer_elapsed32(fsm->phase_started_at) < (fsm->output ? fsm->on_ms : fsm->off_ms))
         return true;
-    }
 
     if (fsm->output && --fsm->pulses_left == 0) {
         set_steady(fsm, false);
@@ -88,25 +84,20 @@ static led_states_token_t make_token(uint8_t manager_index, uint8_t fsm_index) {
     return 1 + manager_index * LED_STATES_MAX_FSMS_PER_LED + fsm_index;
 }
 
-static bool resolve_token(led_states_token_t token, manager_t **manager, fsm_t **fsm) {
-    if (token == LED_STATES_TOKEN_NONE) {
+static bool resolve_token(led_states_token_t token, manager_t** manager, fsm_t** fsm) {
+    if (token == LED_STATES_TOKEN_NONE)
         return false;
-    }
 
     const uint16_t manager_index = (token - 1) / LED_STATES_MAX_FSMS_PER_LED;
     const uint8_t fsm_index = (token - 1) % LED_STATES_MAX_FSMS_PER_LED;
-    if (manager_index >= manager_count) {
+    if (manager_index >= manager_count)
         return false;
-    }
 
-    manager_t *candidate = &managers[manager_index];
+    manager_t* candidate = &managers[manager_index];
     const uint8_t reserved = candidate->hardware.reserved;
-    const bool allocated = fsm_index < reserved
-                               ? fsm_index < candidate->allocated_reserved
-                               : fsm_index - reserved < candidate->allocated_general;
-    if (!allocated) {
+    const bool allocated = fsm_index < reserved ? fsm_index < candidate->allocated_reserved : fsm_index - reserved < candidate->allocated_general;
+    if (!allocated)
         return false;
-    }
 
     *manager = candidate;
     *fsm = &candidate->fsms[fsm_index];
@@ -117,23 +108,20 @@ static uint32_t at_least_one_tick_not_too_long(uint32_t duration_ms) {
     return duration_ms < LED_STATES_TICK_MS ? LED_STATES_TICK_MS : duration_ms;
 }
 
-void led_states_init(const led_states_hardware_t *hardware, uint8_t count) {
-    if (initialized) {
+void led_states_init(const led_states_hardware_t* hardware, uint8_t count) {
+    if (initialized)
         return;
-    }
     initialized = true;
 
-    if (!hardware) {
+    if (!hardware)
         count = 0;
-    }
     manager_count = count < LED_STATES_MAX_LEDS ? count : LED_STATES_MAX_LEDS;
 
     for (uint8_t i = 0; i < manager_count; ++i) {
-        manager_t *manager = &managers[i];
+        manager_t* manager = &managers[i];
         manager->hardware = hardware[i];
-        if (manager->hardware.reserved > LED_STATES_MAX_FSMS_PER_LED) {
+        if (manager->hardware.reserved > LED_STATES_MAX_FSMS_PER_LED)
             manager->hardware.reserved = LED_STATES_MAX_FSMS_PER_LED;
-        }
         write_output(manager);
         gpio_set_pin_output_push_pull(manager->hardware.pin);
         write_output(manager);
@@ -141,10 +129,9 @@ void led_states_init(const led_states_hardware_t *hardware, uint8_t count) {
 }
 
 static led_states_token_t allocate_general_on(uint8_t led_index) {
-    manager_t *manager = &managers[led_index];
-    if (manager->hardware.reserved + manager->allocated_general >= LED_STATES_MAX_FSMS_PER_LED) {
+    manager_t* manager = &managers[led_index];
+    if (manager->hardware.reserved + manager->allocated_general >= LED_STATES_MAX_FSMS_PER_LED)
         return LED_STATES_TOKEN_NONE;
-    }
 
     const led_states_token_t token = make_token(led_index, manager->hardware.reserved + manager->allocated_general++);
     debug_print("led_states: allocated token %u on LED %u\n", token, led_index);
@@ -154,9 +141,8 @@ static led_states_token_t allocate_general_on(uint8_t led_index) {
 led_states_token_t led_states_allocate(void) {
     for (uint8_t i = manager_count; i-- > 0;) {
         const led_states_token_t token = allocate_general_on(i);
-        if (token != LED_STATES_TOKEN_NONE) {
+        if (token != LED_STATES_TOKEN_NONE)
             return token;
-        }
     }
 
     debug_print("led_states: allocation failed\n");
@@ -164,9 +150,8 @@ led_states_token_t led_states_allocate(void) {
 }
 
 led_states_token_t led_states_allocate_reserved(uint8_t led_index) {
-    if (led_index >= manager_count) {
+    if (led_index >= manager_count)
         return led_states_allocate();
-    }
 
     if (managers[led_index].allocated_reserved < managers[led_index].hardware.reserved) {
         const led_states_token_t token = make_token(led_index, managers[led_index].allocated_reserved++);
@@ -179,11 +164,10 @@ led_states_token_t led_states_allocate_reserved(uint8_t led_index) {
 }
 
 static void set_token_steady(led_states_token_t token, bool output) {
-    manager_t *manager;
-    fsm_t *fsm;
-    if (!resolve_token(token, &manager, &fsm)) {
+    manager_t* manager;
+    fsm_t* fsm;
+    if (!resolve_token(token, &manager, &fsm))
         return;
-    }
 
     debug_print("led_states: token %u %s\n", token, output ? "on" : "off");
     set_steady(fsm, output);
@@ -199,22 +183,19 @@ void led_states_off(led_states_token_t token) {
 }
 
 static void start_pulses(led_states_token_t token, uint16_t count, uint32_t on_ms, uint32_t off_ms) {
-    manager_t *manager;
-    fsm_t *fsm;
-    if (!resolve_token(token, &manager, &fsm)) {
+    manager_t* manager;
+    fsm_t* fsm;
+    if (!resolve_token(token, &manager, &fsm))
         return;
-    }
 
     if (on_ms == 0) {
         led_states_off(token);
         return;
     }
-    if (count == 0) {
+    if (count == 0)
         count = LED_STATES_MAX_COUNT;
-    }
 
-    debug_print("led_states: token %u pulses %u, on %lu ms, off %lu ms\n", token, count, (unsigned long)on_ms,
-                (unsigned long)off_ms);
+    debug_print("led_states: token %u pulses %u, on %lu ms, off %lu ms\n", token, count, (unsigned long)on_ms, (unsigned long)off_ms);
     fsm->output = true;
     fsm->timed = true;
     fsm->pulses_left = count;
@@ -244,17 +225,15 @@ void led_states_blink_with(led_states_token_t token, uint16_t count, uint32_t on
 void housekeeping_task_led_state_machine(void) {
     housekeeping_task_led_state_machine_kb();
 
-    if (suspended || !any_fsm_timed || timer_elapsed32(last_tick_at) < LED_STATES_TICK_MS) {
+    if (suspended || !any_fsm_timed || timer_elapsed32(last_tick_at) < LED_STATES_TICK_MS)
         return;
-    }
     last_tick_at = timer_read32();
 
     bool still_timed = false;
     for (uint8_t i = 0; i < manager_count; ++i) {
-        manager_t *manager = &managers[i];
-        for (uint8_t j = 0; j < LED_STATES_MAX_FSMS_PER_LED; ++j) {
+        manager_t* manager = &managers[i];
+        for (uint8_t j = 0; j < LED_STATES_MAX_FSMS_PER_LED; ++j)
             still_timed |= tick_fsm(&manager->fsms[j]);
-        }
         update_output(manager);
     }
     any_fsm_timed = still_timed;
@@ -265,9 +244,8 @@ void suspend_power_down_led_state_machine(void) {
     if (!suspended) {
         suspended = true;
         debug_print("led_states: suspend, LEDs dark\n");
-        for (uint8_t i = 0; i < manager_count; ++i) {
+        for (uint8_t i = 0; i < manager_count; ++i)
             write_output(&managers[i]);
-        }
     }
 
     suspend_power_down_led_state_machine_kb();
@@ -277,12 +255,10 @@ void suspend_wakeup_init_led_state_machine(void) {
     suspended = false;
     debug_print("led_states: wake-up, LEDs restored\n");
     for (uint8_t i = 0; i < manager_count; ++i) {
-        manager_t *manager = &managers[i];
-        for (uint8_t j = 0; j < LED_STATES_MAX_FSMS_PER_LED; ++j) {
-            if (manager->fsms[j].timed) {
+        manager_t* manager = &managers[i];
+        for (uint8_t j = 0; j < LED_STATES_MAX_FSMS_PER_LED; ++j)
+            if (manager->fsms[j].timed)
                 manager->fsms[j].phase_started_at = timer_read32();
-            }
-        }
         write_output(manager);
     }
 

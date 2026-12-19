@@ -11,7 +11,7 @@ extern "C" {
 typedef struct {
     pin_t pin;
     bool active_state; // pin level that lights the LED
-    uint8_t reserved; // slots kept for led_states_allocate_reserved()
+    uint8_t reserved;  // slots kept for led_states_allocate_reserved()
 } led_states_hardware_t;
 
 // A token is one independent indication on one physical LED. The LED is lit while any of its tokens is lit.
@@ -25,7 +25,7 @@ typedef uint16_t led_states_token_t;
 
 // Call once, from keyboard_pre_init_kb(), so that every allocation made later finds the LEDs registered.
 // Put the LEDs with a dedicated purpose first: led_states_allocate() prefers the end of the array.
-void led_states_init(const led_states_hardware_t *hardware, uint8_t count);
+void led_states_init(const led_states_hardware_t* hardware, uint8_t count);
 
 // Takes a general-purpose slot, searching the LEDs from the last one to the first.
 led_states_token_t led_states_allocate(void);
