@@ -293,7 +293,7 @@ scan.
 
 ### Real-world example: mouse layer and drag lock
 
-In my personal keymap, the keyboard provides mouse buttons for use with a trackball.
+The keyboard provides mouse buttons for use with a trackball.
 
 A virtual LED indicates three different states:
 
